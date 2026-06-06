@@ -33,10 +33,23 @@ async def verify_liveness(file: UploadFile = File(...)):
     contents = await file.read()
     spoof_result = spoofing_service.check_spoofing(contents)
     
-    if not spoof_result["is_real"]:
-        raise HTTPException(status_code=400, detail="Liveness check failed. Possible spoofing detected.")
+    if not spoof_result.get("is_real", False):
+        detail = spoof_result.get("detail") or "Prueba de vida no válida. Por favor, usa tu rostro real y realiza el movimiento solicitado."
+        raise HTTPException(status_code=400, detail=detail)
         
-    return {"message": "Liveness check passed", "score": spoof_result["score"]}
+    return {
+        "message": "Liveness check passed",
+        "score": spoof_result.get("score"),
+        "detail": spoof_result.get("detail", "")
+    }
+
+@router.get("/health")
+async def health_check():
+    """
+    Health check for the KYC service.
+    """
+    return {"status": "ok", "message": "KYC service is running"}
+
 
 @router.post("/verify-face")
 async def verify_face(
@@ -55,8 +68,9 @@ async def verify_face(
     # 1. Match faces
     match_result = face_service.verify_faces(doc_bytes, live_bytes)
     if not match_result.get("verified", False):
-        log_event(db, None, "FACE_MATCH_FAILED", f"Doc: {document_number} - Distance: {match_result.get('distance')}")
-        raise HTTPException(status_code=400, detail="Face does not match document")
+        error_detail = match_result.get("error") or "Face does not match document"
+        log_event(db, None, "FACE_MATCH_FAILED", f"Doc: {document_number} - Distance: {match_result.get('distance')} - Error: {error_detail}")
+        raise HTTPException(status_code=400, detail=error_detail)
         
     # 2. Extract Embedding of live face for DB
     embedding = face_service.extract_face_embedding(live_bytes)
